@@ -6,7 +6,7 @@ import asyncio
 import json
 import time
 from typing import Any, Dict, List, Literal, Optional
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from lightrag.base import QueryParam
 from lightrag.api.input_limits import count_conversation_input_chars
 from lightrag.api.utils_api import (
@@ -96,6 +96,11 @@ class QueryRequest(BaseModel):
         description="Maximum total tokens budget for the entire query context (entities + relations + chunks + system prompt).",
         ge=1,
         le=MAX_QUERY_TOKEN_BUDGET,
+    )
+
+    workspace: Optional[str] = Field(
+        default=None,
+        description="Target workspace identifier. Overrides LIGHTRAG-WORKSPACE header if provided.",
     )
 
     hl_keywords: list[str] = Field(
@@ -266,7 +271,7 @@ class QueryRequest(BaseModel):
         # Exclude API-level parameters that don't belong in QueryParam
         request_data = self.model_dump(
             exclude_none=True,
-            exclude={"query", "include_chunk_content", "include_progress"},
+            exclude={"query", "include_chunk_content", "include_progress", "workspace"},
         )
 
         # Ensure `mode` and `stream` are set explicitly
@@ -376,6 +381,138 @@ def create_query_routes(rag, api_key: Optional[str] = None, top_k: int = 60):
     router = APIRouter(tags=["query"])
 
     combined_auth = get_combined_auth_dependency(api_key)
+
+    workspace_cache: Dict[str, Any] = {}
+
+    async def get_active_rag(raw_request: Request, body_workspace: Optional[str] = None):
+        target_ws = (
+            (body_workspace.strip() if body_workspace else "")
+            or raw_request.headers.get("LIGHTRAG-WORKSPACE", "").strip()
+            or raw_request.headers.get("lightrag-workspace", "").strip()
+            or raw_request.headers.get("workspace", "").strip()
+        )
+        if not target_ws or target_ws == getattr(rag, "workspace", ""):
+            return rag
+
+        if target_ws in workspace_cache:
+            return workspace_cache[target_ws]
+
+        try:
+            import copy
+            try:
+                from lightrag.namespace import NameSpace
+            except ImportError:
+                from lightrag.base import NameSpace
+
+            logger.info(
+                f"Dynamically instantiating LightRAG workspace '{target_ws}'"
+            )
+            sub_rag = copy.copy(rag)
+            sub_rag.workspace = target_ws
+
+            global_config = sub_rag._build_global_config()
+
+            sub_rag.llm_response_cache = sub_rag.key_string_value_json_storage_cls(
+                namespace=NameSpace.KV_STORE_LLM_RESPONSE_CACHE,
+                workspace=target_ws,
+                global_config=global_config,
+                embedding_func=sub_rag.embedding_func,
+            )
+            sub_rag.text_chunks = sub_rag.key_string_value_json_storage_cls(
+                namespace=NameSpace.KV_STORE_TEXT_CHUNKS,
+                workspace=target_ws,
+                global_config=global_config,
+                embedding_func=sub_rag.embedding_func,
+            )
+            sub_rag.full_docs = sub_rag.key_string_value_json_storage_cls(
+                namespace=NameSpace.KV_STORE_FULL_DOCS,
+                workspace=target_ws,
+                global_config=global_config,
+                embedding_func=sub_rag.embedding_func,
+            )
+            sub_rag.full_entities = sub_rag.key_string_value_json_storage_cls(
+                namespace=NameSpace.KV_STORE_FULL_ENTITIES,
+                workspace=target_ws,
+                global_config=global_config,
+                embedding_func=sub_rag.embedding_func,
+            )
+            sub_rag.full_relations = sub_rag.key_string_value_json_storage_cls(
+                namespace=NameSpace.KV_STORE_FULL_RELATIONS,
+                workspace=target_ws,
+                global_config=global_config,
+                embedding_func=sub_rag.embedding_func,
+            )
+            sub_rag.entity_chunks = sub_rag.key_string_value_json_storage_cls(
+                namespace=NameSpace.KV_STORE_ENTITY_CHUNKS,
+                workspace=target_ws,
+                global_config=global_config,
+                embedding_func=sub_rag.embedding_func,
+            )
+            sub_rag.relation_chunks = sub_rag.key_string_value_json_storage_cls(
+                namespace=NameSpace.KV_STORE_RELATION_CHUNKS,
+                workspace=target_ws,
+                global_config=global_config,
+                embedding_func=sub_rag.embedding_func,
+            )
+            sub_rag.chunk_entity_relation_graph = sub_rag.graph_storage_cls(
+                namespace=NameSpace.GRAPH_STORE_CHUNK_ENTITY_RELATION,
+                workspace=target_ws,
+                global_config=global_config,
+                embedding_func=sub_rag.embedding_func,
+            )
+            sub_rag.entities_vdb = sub_rag.vector_db_storage_cls(
+                namespace=NameSpace.VECTOR_STORE_ENTITIES,
+                workspace=target_ws,
+                global_config=global_config,
+                embedding_func=sub_rag.embedding_func,
+                meta_fields={"entity_name", "source_id", "content", "file_path"},
+            )
+            sub_rag.relationships_vdb = sub_rag.vector_db_storage_cls(
+                namespace=NameSpace.VECTOR_STORE_RELATIONSHIPS,
+                workspace=target_ws,
+                global_config=global_config,
+                embedding_func=sub_rag.embedding_func,
+                meta_fields={"src_id", "tgt_id", "source_id", "content", "file_path"},
+            )
+            sub_rag.chunks_vdb = sub_rag.vector_db_storage_cls(
+                namespace=NameSpace.VECTOR_STORE_CHUNKS,
+                workspace=target_ws,
+                global_config=global_config,
+                embedding_func=sub_rag.embedding_func,
+                meta_fields={"full_doc_id", "content", "file_path"},
+            )
+            sub_rag.doc_status = sub_rag.doc_status_storage_cls(
+                namespace=NameSpace.DOC_STATUS,
+                workspace=target_ws,
+                global_config=global_config,
+                embedding_func=sub_rag.embedding_func,
+            )
+
+            all_storages = [
+                sub_rag.llm_response_cache,
+                sub_rag.text_chunks,
+                sub_rag.full_docs,
+                sub_rag.full_entities,
+                sub_rag.full_relations,
+                sub_rag.entity_chunks,
+                sub_rag.relation_chunks,
+                sub_rag.chunk_entity_relation_graph,
+                sub_rag.entities_vdb,
+                sub_rag.relationships_vdb,
+                sub_rag.chunks_vdb,
+                sub_rag.doc_status,
+            ]
+            for s in all_storages:
+                if s is not None and hasattr(s, "initialize"):
+                    await s.initialize()
+
+            workspace_cache[target_ws] = sub_rag
+            return sub_rag
+        except Exception as e:
+            logger.warning(
+                f"Failed to dynamically initialize workspace '{target_ws}': {e}. Using default."
+            )
+            return rag
 
     @router.post(
         "/query",
@@ -519,7 +656,7 @@ def create_query_routes(rag, api_key: Optional[str] = None, top_k: int = 60):
             },
         },
     )
-    async def query_text(request: QueryRequest):
+    async def query_text(request: QueryRequest, raw_request: Request):
         """
         Comprehensive RAG query endpoint with non-streaming response. Parameter "stream" is ignored.
 
@@ -603,7 +740,8 @@ def create_query_routes(rag, api_key: Optional[str] = None, top_k: int = 60):
             param.stream = False
             # Unified approach: always use aquery_llm for both cases
             start_time = time.perf_counter()
-            result = await rag.aquery_llm(request.query, param=param)
+            target_rag = await get_active_rag(raw_request, request.workspace)
+            result = await target_rag.aquery_llm(request.query, param=param)
             response_time = round(time.perf_counter() - start_time, 3)
 
             # Extract LLM response and references from unified result
@@ -842,7 +980,7 @@ def create_query_routes(rag, api_key: Optional[str] = None, top_k: int = 60):
             },
         },
     )
-    async def query_text_stream(request: QueryRequest):
+    async def query_text_stream(request: QueryRequest, raw_request: Request):
         """
         Advanced RAG query endpoint with flexible streaming response.
 
@@ -1001,6 +1139,7 @@ def create_query_routes(rag, api_key: Optional[str] = None, top_k: int = 60):
             from fastapi.responses import StreamingResponse
 
             start_time = time.perf_counter()
+            target_rag = await get_active_rag(raw_request, request.workspace)
 
             # When the client opts in via include_progress, run aquery_llm as a
             # background task so progress events can be interleaved into the
@@ -1028,7 +1167,7 @@ def create_query_routes(rag, api_key: Optional[str] = None, top_k: int = 60):
                     # item. put_nowait never blocks on the unbounded queue, which
                     # keeps the finally safe even while a CancelledError propagates.
                     try:
-                        return await rag.aquery_llm(
+                        return await target_rag.aquery_llm(
                             request.query,
                             param=param,
                             progress_callback=progress_callback,
@@ -1095,7 +1234,7 @@ def create_query_routes(rag, api_key: Optional[str] = None, top_k: int = 60):
                 )
             else:
                 # Default path: no progress events, original protocol order preserved.
-                result = await rag.aquery_llm(request.query, param=param)
+                result = await target_rag.aquery_llm(request.query, param=param)
                 stream_gen = _build_stream_generator(
                     result=result,
                     include_references=request.include_references,
@@ -1427,7 +1566,7 @@ def create_query_routes(rag, api_key: Optional[str] = None, top_k: int = 60):
             },
         },
     )
-    async def query_data(request: QueryRequest):
+    async def query_data(request: QueryRequest, raw_request: Request):
         """
         Advanced data retrieval endpoint for structured RAG analysis.
 
@@ -1532,7 +1671,8 @@ def create_query_routes(rag, api_key: Optional[str] = None, top_k: int = 60):
         """
         try:
             param = request.to_query_params(False)  # No streaming for data endpoint
-            response = await rag.aquery_data(request.query, param=param)
+            target_rag = await get_active_rag(raw_request, request.workspace)
+            response = await target_rag.aquery_data(request.query, param=param)
 
             # aquery_data returns the new format with status, message, data, and metadata
             if isinstance(response, dict):
