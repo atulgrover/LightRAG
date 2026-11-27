@@ -1,0 +1,40 @@
+{
+  "channels": [
+    {
+      "name": "AAA Insolvency",
+      "handle": "@AAAInsolvency",
+      "url": "https://www.youtube.com/@AAAInsolvency/videos",
+      "domain": "ibc"
+    },
+    {
+      "name": "ICSI IIP",
+      "handle": "@theicsiiip",
+      "url": "https://www.youtube.com/@theicsiiip/videos",
+      "domain": "ibc"
+    },
+    {
+      "name": "Insolvency Law Academy",
+      "handle": "@insolvencylawacademy5681",
+      "url": "https://www.youtube.com/@insolvencylawacademy5681/videos",
+      "domain": "ibc"
+    },
+    {
+      "name": "CA R K Gupta",
+      "handle": "@CARKGUPTA",
+      "url": "https://www.youtube.com/@CARKGUPTA/videos",
+      "domain": "ibc"
+    },
+    {
+      "name": "Tranzission",
+      "handle": "@Tranzission",
+      "url": "https://www.youtube.com/@Tranzission/videos",
+      "domain": "ibc"
+    },
+    {
+      "name": "Manoj Anand",
+      "handle": "@anandmanoj100",
+      "url": "https://www.youtube.com/@anandmanoj100/videos",
+      "domain": "ibc"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "channel_slug": "insolvency_law_academy",
+  "channel_title": "Insolvency Law Academy",
+  "domain_hint": "ibc",
+  "brand_aliases": [
+    "Insolvency Law Academy",
+    "ILA"
+  ],
+  "host_names": [],
+  "intro_patterns": [],
+  "outro_patterns": [],
+  "custom_disclaimers": [],
+  "custom_llm_guidelines": "This channel features scholarly insolvency law lectures and policy colloquiums. Preserve all comparative jurisprudence, statutory analyses, and case citations in an objective legal treatise voice with zero speaker attribution."
+}

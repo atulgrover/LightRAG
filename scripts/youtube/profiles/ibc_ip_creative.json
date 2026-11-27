@@ -1,0 +1,16 @@
+{
+  "channel_slug": "ibc_ip_creative",
+  "channel_title": "IBC-IP Creative",
+  "domain_hint": "ibc",
+  "brand_aliases": [
+    "IBC-IP Creative",
+    "anandmanoj100"
+  ],
+  "host_names": [
+    "Manoj Anand"
+  ],
+  "intro_patterns": [],
+  "outro_patterns": [],
+  "custom_disclaimers": [],
+  "custom_llm_guidelines": "This channel covers practical insolvency professional workflows, NCLT/NCLAT case updates, and IBC compliance. Strip all channel/presenter mentions and write in authoritative legal prose."
+}

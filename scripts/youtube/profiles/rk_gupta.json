@@ -1,0 +1,27 @@
+{
+  "channel_slug": "rk_gupta",
+  "channel_title": "Rk Gupta",
+  "domain_hint": "ibc",
+  "brand_aliases": [
+    "CA R K Gupta",
+    "CA RK Gupta",
+    "R K Gupta",
+    "RK Gupta",
+    "CARKGUPTA"
+  ],
+  "host_names": [
+    "R K Gupta",
+    "RK Gupta",
+    "Rajesh Kumar Gupta"
+  ],
+  "intro_patterns": [
+    "welcome\\s+to\\s+(?:our|my)\\s+channel"
+  ],
+  "outro_patterns": [
+    "please\\s+like\\s+share\\s+and\\s+subscribe"
+  ],
+  "custom_disclaimers": [
+    "views\\s+expressed\\s+are\\s+strictly\\s+personal"
+  ],
+  "custom_llm_guidelines": "This channel covers IBC 2016, Companies Act 2013, Limited Insolvency Exam concepts, MCQs, and case studies. Convert spoken exam/lecture explanations into formal, authoritative legal prose with zero presenter or channel attribution."
+}

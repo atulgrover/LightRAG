@@ -1,0 +1,19 @@
+{
+  "channel_slug": "tranzission_knowledge_experts",
+  "channel_title": "Tranzission Knowledge Experts",
+  "domain_hint": "ibc",
+  "brand_aliases": [
+    "Tranzission Knowledge Experts",
+    "Tranzission",
+    "SureShot IP"
+  ],
+  "host_names": [],
+  "intro_patterns": [
+    "welcome\\s+to\\s+tranzission"
+  ],
+  "outro_patterns": [
+    "enroll\\s+in\\s+our\\s+sureshot\\s+ip\\s+program"
+  ],
+  "custom_disclaimers": [],
+  "custom_llm_guidelines": "This channel covers IBC workshops, perspectives series, and insolvency exam preparation. Strip all course promotions, exam coaching pitches, and moderator chatter while preserving substantive legal principles, sections, and case rulings."
+}

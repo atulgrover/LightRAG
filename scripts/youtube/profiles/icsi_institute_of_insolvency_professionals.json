@@ -1,0 +1,21 @@
+{
+  "channel_slug": "icsi_institute_of_insolvency_professionals",
+  "channel_title": "ICSI Institute of Insolvency Professionals",
+  "domain_hint": "ibc",
+  "brand_aliases": [
+    "ICSI Institute of Insolvency Professionals",
+    "ICSI IIP",
+    "theicsiiip"
+  ],
+  "host_names": [],
+  "intro_patterns": [
+    "welcome\\s+to\\s+this\\s+webinar\\s+organized\\s+by\\s+icsi"
+  ],
+  "outro_patterns": [
+    "thank\\s+you\\s+all\\s+the\\s+speakers\\s+and\\s+participants"
+  ],
+  "custom_disclaimers": [
+    "views\\s+expressed\\s+by\\s+the\\s+speakers\\s+are\\s+their\\s+own"
+  ],
+  "custom_llm_guidelines": "This channel hosts official IPA workshops, round-tables, and webinars on CIRP, liquidation, PUFE transactions, IBBI discussion papers, and cross-border insolvency. Strip all moderator introductions, participant Q&A greetings, and speaker praise while preserving 100% of legal arguments, statutory sections, and case law."
+}

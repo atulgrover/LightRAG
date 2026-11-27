@@ -1,0 +1,11 @@
+{
+  "channel_slug": "default",
+  "channel_title": "Default Baseline",
+  "domain_hint": "ibc",
+  "brand_aliases": [],
+  "host_names": [],
+  "intro_patterns": [],
+  "outro_patterns": [],
+  "custom_disclaimers": [],
+  "custom_llm_guidelines": "Convert spoken legal dialogue into an objective, third-person legal treatise. Focus strictly on statutory provisions and judicial precedents."
+}

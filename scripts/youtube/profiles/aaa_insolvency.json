@@ -1,0 +1,32 @@
+{
+  "channel_slug": "aaa_insolvency",
+  "channel_title": "AAA Insolvency",
+  "domain_hint": "ibc",
+  "brand_aliases": [
+    "AAA Insolvency",
+    "AAA Insolvency Professionals LLP",
+    "AAA Group",
+    "AAA Weekly Knowledge Series",
+    "AAA Insolvency Professionals",
+    "AAA Insolvency Professionals LLP Delhi"
+  ],
+  "host_names": [
+    "Anil Kohli"
+  ],
+  "intro_patterns": [
+    "welcome\\s+to\\s+episode\\s+(?:number|no\\.?|#)?\\s*\\d+\\s+of\\s+aaa\\s+weekly\\s+knowledge\\s+series",
+    "as\\s+usual\\s+we\\s+are\\s+coming\\s+with\\s+a\\s+new\\s+subject\\s+today",
+    "aaa\\s+weekly\\s+knowledge\\s+series"
+  ],
+  "outro_patterns": [
+    "contact\\s+us\\s+at\\s+[\\w\\.-]+@[\\w\\.-]+",
+    "for\\s+any\\s+queries\\s+reach\\s+out\\s+to\\s+aaa",
+    "office\\s+in\\s+delhi\\s*,?\\s*mumbai",
+    "aaa\\s+insolvency\\s+professionals\\s+llp"
+  ],
+  "custom_disclaimers": [
+    "views\\s+expressed\\s+are\\s+strictly\\s+personal",
+    "this\\s+is\\s+not\\s+a\\s+legal\\s+advice"
+  ],
+  "custom_llm_guidelines": "This channel specializes in practical CIRP, liquidation, IBBI regulations, and IBC tribunal precedents. Preserve exact regulation numbers, circular references, and judicial rulings while maintaining an objective, authoritative treatise voice with zero speaker or firm attribution."
+}
