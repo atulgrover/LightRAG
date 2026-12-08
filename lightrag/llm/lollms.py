@@ -1,4 +1,5 @@
 import codecs
+import json
 import sys
 import warnings
 
@@ -16,18 +17,13 @@ from tenacity import (
     retry,
     stop_after_attempt,
     wait_exponential,
-    retry_if_exception_type,
-)
-
-from lightrag.exceptions import (
-    APIConnectionError,
-    RateLimitError,
-    APITimeoutError,
+    retry_if_exception,
 )
 
 from typing import Any, List, Union
 import numpy as np
 
+from lightrag.llm._aiohttp_retry import is_transient_aiohttp_error
 from lightrag.llm_roles import apply_llm_timeout
 from lightrag.utils import (
     embedding_timeout,
@@ -36,12 +32,57 @@ from lightrag.utils import (
 )
 
 
+class InvalidResponseError(RuntimeError):
+    """Raised when lollms answers ``/lollms_generate`` with HTTP 200 but no completion."""
+
+
+def _raise_if_error_envelope(text: str) -> None:
+    """Raise :class:`InvalidResponseError` if a JSON body is a lollms failure.
+
+    The server sends ``{"status": false, "error": ...}`` when generation
+    raised and ``null`` when no model binding is loaded, both as HTTP 200.
+    Any other JSON is left to the caller unchanged.
+    """
+    try:
+        payload = json.loads(text)
+    except ValueError:
+        return
+    if payload is None:
+        raise InvalidResponseError(
+            "LoLLMs server returned no completion (null body: no model binding "
+            "is loaded)"
+        )
+    if isinstance(payload, dict) and payload.get("status") is False:
+        error = payload.get("error")
+        detail = str(error).strip() if error is not None else ""
+        message = (
+            f"LoLLMs server returned an error: {detail}"
+            if detail
+            else "LoLLMs server returned an error (status=false)"
+        )
+        raise InvalidResponseError(message)
+
+
+async def _read_completion(response) -> str:
+    """Read a whole ``/lollms_generate`` body, raising on the server's failures.
+
+    Completions are ``text/plain``; only an ``application/json`` body is
+    checked, so a completion whose text looks like the error envelope is
+    returned unchanged.
+    """
+    text = await response.text()
+    if getattr(response, "content_type", None) == "application/json":
+        _raise_if_error_envelope(text)
+    return text
+
+
 @retry(
     stop=stop_after_attempt(3),
     wait=wait_exponential(multiplier=1, min=4, max=10),
-    retry=retry_if_exception_type(
-        (RateLimitError, APIConnectionError, APITimeoutError)
-    ),
+    retry=retry_if_exception(is_transient_aiohttp_error),
+    # Surface the last attempt's own exception rather than tenacity.RetryError,
+    # so the document's error_msg carries the transport error's message.
+    reraise=True,
 )
 async def lollms_model_if_cache(
     model,
@@ -73,6 +114,22 @@ async def lollms_model_if_cache(
       ``max_tokens`` alias) may therefore be cached as if complete, and
       replayed unchanged from the cache even after the caller raises the
       token budget.
+
+    Retry note:
+    - A non-streaming request is retried up to three times on the failures
+      ``is_transient_aiohttp_error`` classifies as transient (connection
+      failures, timeouts, truncated bodies, transient HTTP statuses); any
+      other error fails on the first attempt.
+    - A streaming request is not retried: its connection is opened only when
+      the caller starts iterating, after this function has returned.
+
+    Server error note:
+    - lollms reports its own generation failures with HTTP 200 and a JSON
+      body (``{"status": false, "error": ...}``, or ``null`` when no model
+      binding is loaded). Both paths raise :class:`InvalidResponseError` for
+      them, a stream before yielding anything, and the error is not retried.
+      Only ``application/json`` bodies are checked: completions are
+      ``text/plain`` and are returned unchanged whatever their text.
     """
     if image_inputs:
         raise NotImplementedError(
@@ -143,7 +200,10 @@ async def lollms_model_if_cache(
     # <= 0 or unset keeps aiohttp's session default; ClientTimeout(total=None)
     # would mean "no timeout at all".
     timeout = provider_timeout(kwargs.get("timeout"))
-    session_kwargs: dict = {"headers": headers}
+    # Raise ClientResponseError on a non-2xx status before the body is read,
+    # so an error page never becomes model output; the retry predicate above
+    # then classifies its status.
+    session_kwargs: dict = {"headers": headers, "raise_for_status": True}
     if timeout is not None:
         session_kwargs["timeout"] = aiohttp.ClientTimeout(total=timeout)
 
@@ -154,6 +214,13 @@ async def lollms_model_if_cache(
                 async with session.post(
                     f"{base_url}/lollms_generate", json=request_data
                 ) as response:
+                    # A failure arrives as one small JSON body before any
+                    # chunk; check it before yielding anything.
+                    if getattr(response, "content_type", None) == "application/json":
+                        text = await _read_completion(response)
+                        if text:
+                            yield text
+                        return
                     decoder = codecs.getincrementaldecoder("utf-8")()
                     async for chunk in response.content.iter_any():
                         text = decoder.decode(chunk)
@@ -169,7 +236,7 @@ async def lollms_model_if_cache(
         async with session.post(
             f"{base_url}/lollms_generate", json=request_data
         ) as response:
-            return await response.text()
+            return await _read_completion(response)
 
 
 async def lollms_model_complete(
@@ -225,12 +292,15 @@ async def lollms_embed(
         np.ndarray: Array of embeddings
     """
     api_key = kwargs.pop("api_key", None)
+    if api_key and not api_key.lower().startswith("bearer "):
+        api_key = f"Bearer {api_key}"
     headers = (
         {"Content-Type": "application/json", "Authorization": api_key}
         if api_key
         else {"Content-Type": "application/json"}
     )
-    session_kwargs: dict[str, Any] = {"headers": headers}
+    # Fail on a non-2xx status before parsing the body as an embedding.
+    session_kwargs: dict[str, Any] = {"headers": headers, "raise_for_status": True}
     timeout = embedding_timeout(kwargs.pop("timeout", None))
     if timeout is not None:
         session_kwargs["timeout"] = aiohttp.ClientTimeout(total=timeout)

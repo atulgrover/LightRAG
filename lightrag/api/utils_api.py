@@ -567,11 +567,11 @@ def get_combined_auth_dependency(
         # 4. Validate API key if provided and API-Key authentication is configured
         if api_key_configured and api_key_matches(api_key_header_value, api_key):
             # The API key authenticated this request. If the caller ALSO presented
-            # a valid token, renew it here. The WebUI sends Authorization and
-            # X-API-Key together, and in API-key-only mode its guest token
-            # authenticates nothing (see step 2), so this is the only exit that can
-            # keep it fresh -- letting it lapse makes step 2 reject every request
-            # with 401 until the client notices and re-fetches /auth-status.
+            # a valid token, renew it here. The bundled WebUI no longer sends
+            # X-API-Key, but other clients may send both credentials, and in
+            # API-key-only mode a guest token authenticates nothing (see step 2),
+            # so this is the only exit that can keep it fresh -- letting it lapse
+            # makes step 2 reject every request with 401.
             # Still strictly post-authorization, so no unauthenticated caller
             # reaches the bookkeeping (GHSA-3wg5-5w54-3rfm).
             if token_info is not None:
@@ -735,7 +735,7 @@ def display_splash_screen(args: argparse.Namespace) -> None:
     ASCIIColors.white("    ├─ Timeout: ", end="")
     ASCIIColors.yellow(f"{args.timeout}")
     ASCIIColors.white("    ├─ CORS Origins: ", end="")
-    ASCIIColors.yellow(f"{args.cors_origins}")
+    ASCIIColors.yellow(f"{args.cors_origins or '(same-origin only)'}")
     ASCIIColors.white("    ├─ SSL Enabled: ", end="")
     ASCIIColors.yellow(f"{args.ssl}")
     if args.ssl:
@@ -890,9 +890,11 @@ def display_splash_screen(args: argparse.Namespace) -> None:
         if args.host in loopback_hosts:
             ASCIIColors.yellow("\n⚠️  Security Warning:")
             ASCIIColors.white(f"""    No authentication is configured (no API Key, no login accounts).
-    The server is bound to a loopback address ('{args.host}'), so it is only
-    reachable from this machine. Set LIGHTRAG_API_KEY, or AUTH_ACCOUNTS together
-    with TOKEN_SECRET, before binding to a non-loopback address (e.g. HOST=0.0.0.0).
+    The server is bound to a loopback address ('{args.host}'), so other hosts
+    cannot connect, but a web page opened in a browser on this machine still can
+    (DNS rebinding, form posts). Set LIGHTRAG_API_KEY, or AUTH_ACCOUNTS together
+    with TOKEN_SECRET, if this machine browses untrusted sites, and always before
+    binding to a non-loopback address (e.g. HOST=0.0.0.0).
     """)
         else:
             ASCIIColors.red("\n🔴 SECURITY ALERT:")

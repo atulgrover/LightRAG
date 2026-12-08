@@ -35,7 +35,10 @@ counter; the fetch is cancellable via ``/documents/cancel_pipeline``. See
 matrix, whose one exception is DNS resolution.
 - SVG images (base64 / textpack file / downloaded) are rasterized to PNG via
   cairosvg before entering the sidecar; if cairosvg is unavailable or rendering
-  fails the image is skipped + warned.
+  fails the image is skipped + warned. Rendering runs in a resource-limited
+  child process (:mod:`lightrag.parser.markdown.svg_budget`), bounded in CPU
+  per image and per document and in memory, because the declared canvas says
+  nothing about the work behind it.
 """
 
 from __future__ import annotations
@@ -55,6 +58,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from contextlib import contextmanager
 from ipaddress import ip_address, ip_network
 from math import ceil
@@ -80,7 +84,14 @@ from lightrag.parser.markdown.raw_cache import (
     NativeImageRawCache,
     native_md_options_signature,
 )
+from lightrag.parser.markdown.svg_budget import (
+    DEFAULT_NATIVE_MD_IMAGE_SVG_MAX_CPU_SECONDS,
+    DEFAULT_NATIVE_MD_IMAGE_SVG_MAX_MEMORY_MB,
+    DEFAULT_NATIVE_MD_IMAGE_SVG_TOTAL_CPU_SECONDS,
+    SvgRasterizer,
+)
 from lightrag.parser.native_base import NativeExtractRuntime, NativeParserBase
+from lightrag.parser.routing import _env_bool
 from lightrag.parser.text_decoding import decode_text_bytes
 from lightrag.utils import logger
 
@@ -159,7 +170,10 @@ _SVG_UNIT_TO_PX = {
     "mm": 96.0 / 25.4,
     "q": 96.0 / 25.4 / 4.0,
 }
-_SVG_LENGTH_RE = re.compile(r"^([0-9]*\.?[0-9]+)\s*([a-z%]*)$")
+# ``123``, ``1.5`` or ``.5``, then an optional unit. Written without the
+# ``[0-9]*\.?[0-9]+`` shape, whose two digit runs split a long attribute value
+# every possible way before failing: that is quadratic in its length.
+_SVG_LENGTH_RE = re.compile(r"^([0-9]++(?:\.[0-9]++)?+|\.[0-9]++)\s*+([a-z%]*+)$")
 
 
 def _svg_length_px(value: str) -> float | None:
@@ -203,13 +217,24 @@ def _svg_pixel_dimensions(raw: bytes) -> tuple[int, int] | None:
     return ceil(width), ceil(height)
 
 
-def _rasterize_svg(raw: bytes, *, max_pixels: int) -> bytes | None:
-    """Render SVG bytes to PNG bytes via cairosvg. Returns ``None`` (caller
-    skips the image) when cairosvg is unavailable, rendering fails, or the SVG's
-    declared canvas exceeds ``max_pixels`` — the dimension check runs *before*
-    rendering so a tiny SVG declaring a huge canvas cannot blow up memory/CPU
-    inside cairosvg before the output-size cap would catch it. A single bad SVG
-    must not abort the whole document."""
+def _rasterize_svg(
+    raw: bytes,
+    *,
+    max_pixels: int,
+    renderer: Callable[[bytes], bytes | None] | None = None,
+) -> bytes | None:
+    """Render SVG bytes to PNG bytes. Returns ``None`` (caller skips the image)
+    when the declared canvas exceeds ``max_pixels`` or rendering fails or is
+    refused. A single bad SVG must not abort the whole document.
+
+    The canvas check runs here, in the server, *before* any rendering, so a
+    tiny SVG declaring a huge canvas never reaches CairoSVG. It does not bound
+    the work behind a small canvas (nested ``<use>`` references multiply);
+    that is the job of ``renderer``, a document's
+    :meth:`~lightrag.parser.markdown.svg_budget.SvgRasterizer.render`. Without
+    one, a single-use rasterizer with the configured limits renders the image,
+    so no caller can reach CairoSVG unbounded.
+    """
     dims = _svg_pixel_dimensions(raw)
     if dims is None:
         logger.warning("[native_md] SVG dimensions missing/unparseable; skipping")
@@ -223,18 +248,38 @@ def _rasterize_svg(raw: bytes, *, max_pixels: int) -> bytes | None:
             max_pixels,
         )
         return None
-    try:
-        import cairosvg
-    except Exception as exc:  # noqa: BLE001 - optional native dep
-        logger.warning(
-            "[native_md] cairosvg unavailable, cannot rasterize SVG: %s", exc
-        )
-        return None
-    try:
-        return cairosvg.svg2png(bytestring=raw)
-    except Exception as exc:  # noqa: BLE001 - malformed / hostile SVG
-        logger.warning("[native_md] SVG rasterization failed: %s", exc)
-        return None
+    if renderer is not None:
+        return renderer(raw)
+    with _svg_rasterizer_from_env() as rasterizer:
+        return rasterizer.render(raw)
+
+
+def _svg_rasterizer_from_env(
+    *,
+    max_output_bytes: int | None = None,
+    on_budget: Callable[[], None] | None = None,
+) -> SvgRasterizer:
+    """A rasterizer with the limits configured for this parse."""
+    return SvgRasterizer(
+        max_cpu_seconds=_env_pos_int(
+            "NATIVE_MD_IMAGE_SVG_MAX_CPU_SECONDS",
+            DEFAULT_NATIVE_MD_IMAGE_SVG_MAX_CPU_SECONDS,
+        ),
+        total_cpu_seconds=_env_pos_int(
+            "NATIVE_MD_IMAGE_SVG_TOTAL_CPU_SECONDS",
+            DEFAULT_NATIVE_MD_IMAGE_SVG_TOTAL_CPU_SECONDS,
+        ),
+        max_memory_mb=_env_pos_int(
+            "NATIVE_MD_IMAGE_SVG_MAX_MEMORY_MB",
+            DEFAULT_NATIVE_MD_IMAGE_SVG_MAX_MEMORY_MB,
+        ),
+        max_output_bytes=(
+            max_output_bytes
+            if max_output_bytes is not None
+            else _env_int("NATIVE_MD_IMAGE_MAX_BYTES", 25 * 1024 * 1024)
+        ),
+        on_budget=on_budget,
+    )
 
 
 _SVG_RASTERIZER_PROBE = (
@@ -278,31 +323,29 @@ def check_svg_rasterizer() -> str | None:
 
 
 def _image_bytes_and_ext(
-    raw: bytes, *, max_bytes: int, max_svg_pixels: int
+    raw: bytes,
+    *,
+    max_bytes: int,
+    max_svg_pixels: int,
+    svg_renderer: Callable[[bytes], bytes | None] | None = None,
 ) -> tuple[bytes, str] | None:
     """Coerce ``raw`` image bytes into a sidecar-ready raster image.
 
     A recognised raster image passes through unchanged; an SVG is rasterized to
     PNG — bounded *before* rendering by ``max_svg_pixels`` (declared canvas) and
     *after* by ``max_bytes`` (output size), so a hostile SVG that explodes into a
-    giant bitmap is rejected rather than embedded. Returns ``(bytes, ext)`` or
+    giant bitmap is rejected rather than embedded. ``svg_renderer`` is the
+    document's bounded renderer (see :func:`_rasterize_svg`). Returns ``(bytes, ext)`` or
     ``None`` when the bytes are neither a raster image nor a convertible SVG.
     """
     ext = _image_ext_from_magic(raw)
     if ext is not None:
         return raw, ext
     if _looks_like_svg(raw):
-        png = _rasterize_svg(raw, max_pixels=max_svg_pixels)
+        png = _rasterize_svg(raw, max_pixels=max_svg_pixels, renderer=svg_renderer)
         if png is not None and len(png) <= max_bytes and _image_ext_from_magic(png):
             return png, "png"
     return None
-
-
-def _env_bool(key: str, default: bool) -> bool:
-    raw = os.getenv(key)
-    if raw is None:
-        return default
-    return raw.strip().lower() in ("1", "true", "yes", "on", "t", "y")
 
 
 def _env_int(key: str, default: int) -> int:
@@ -698,10 +741,19 @@ def _allowed_non_public_networks() -> list:
 #     only the 6to4 *anycast relay* path, 192.88.99.0/24; basic unicast 6to4 and
 #     the 2002::/16 prefix itself are not deprecated — but the block is still not
 #     globally reachable.)
-# Both are default-denied as whole blocks, independent of the interpreter, so we
-# never decode past them. An operator who genuinely runs a local NAT64 / 6to4
+#   - ``::ffff:0:0:0/96`` — the RFC 2765 "IPv4-translated" SIIT format, dropped
+#     by RFC 6145 in favour of RFC 6052 prefixes. It sits in the IANA-reserved
+#     ``::/8``, yet CPython classifies it globally routable; a host whose SIIT
+#     translator still uses it would deliver ``::ffff:0:a.b.c.d`` to the
+#     embedded IPv4. No public host lives there, so it is denied, not decoded.
+# All are default-denied as whole blocks, independent of the interpreter, so we
+# never decode past them. An operator who genuinely runs a local translator
 # there can still opt in via ``NATIVE_MD_IMAGE_ALLOWED_NON_PUBLIC_CIDRS``.
-_FORCE_NON_GLOBAL_V6 = (ip_network("64:ff9b:1::/48"), ip_network("2002::/16"))
+_FORCE_NON_GLOBAL_V6 = (
+    ip_network("64:ff9b:1::/48"),
+    ip_network("2002::/16"),
+    ip_network("::ffff:0:0:0/96"),
+)
 
 
 def _unwrap_embedded_ipv4(ip):
@@ -718,11 +770,12 @@ def _unwrap_embedded_ipv4(ip):
     Only wrappers whose embedded-IPv4 position is fixed by spec are decoded:
     IPv4-mapped (``::ffff:0:0/96``), IPv4-compatible (``::/96``, minus
     ``::``/``::1``), and the NAT64 well-known prefix (``64:ff9b::/96``, RFC 6052
-    §2.2 — IPv4 in the low 32 bits). 6to4 (``2002::/16``) and the RFC 8215
-    local-use NAT64 prefix (``64:ff9b:1::/48``) are deliberately NOT decoded
+    §2.2 — IPv4 in the low 32 bits). 6to4 (``2002::/16``), the RFC 8215
+    local-use NAT64 prefix (``64:ff9b:1::/48``) and the obsolete RFC 2765
+    IPv4-translated prefix (``::ffff:0:0:0/96``) are deliberately NOT decoded
     here — they are default-denied as whole blocks via
     :data:`_FORCE_NON_GLOBAL_V6` (the /48's embedded-IPv4 position is not
-    guaranteed, and both are non-globally-reachable per IANA).
+    guaranteed, and none is globally reachable per IANA).
 
     Boundary: a NAT64 deployment using a *custom*, globally-routable Network-
     Specific Prefix (RFC 6052 permits any /32../96) is not recognised here — the
@@ -1163,6 +1216,15 @@ class _MarkdownImageResolver:
             total_timeout=total_timeout,
         )
         self._cache: dict[str, ResolvedImage] = {}
+        # One rendering child per document; its CPU budget is the document's.
+        self._svg = _svg_rasterizer_from_env(
+            max_output_bytes=max_bytes,
+            on_budget=lambda: self._bump("images_svg_budget_exceeded"),
+        )
+
+    def close(self) -> None:
+        """Release the document's SVG rendering process. Idempotent."""
+        self._svg.close()
 
     def resolve(self, src: str) -> ResolvedImage:
         # Checked before the memo, not after: a document that references the
@@ -1309,7 +1371,10 @@ class _MarkdownImageResolver:
         # for validation (matching the remote-download path). SVG is rasterized
         # to PNG here.
         coerced = _image_bytes_and_ext(
-            data, max_bytes=self._max_bytes, max_svg_pixels=self._max_svg_pixels
+            data,
+            max_bytes=self._max_bytes,
+            max_svg_pixels=self._max_svg_pixels,
+            svg_renderer=self._svg.render,
         )
         if coerced is None:
             return self._skip("unrecognised image", src)
@@ -1348,7 +1413,10 @@ class _MarkdownImageResolver:
         # validation. SVG is rasterized to PNG (so the on-disk name takes the
         # resolved extension, e.g. ``logo.svg`` -> ``logo.png``).
         coerced = _image_bytes_and_ext(
-            data, max_bytes=self._max_bytes, max_svg_pixels=self._max_svg_pixels
+            data,
+            max_bytes=self._max_bytes,
+            max_svg_pixels=self._max_svg_pixels,
+            svg_renderer=self._svg.render,
         )
         if coerced is None:
             return self._skip("unrecognised image", src)
@@ -1500,7 +1568,10 @@ class _MarkdownImageResolver:
         ):
             raise ValueError(f"non-image Content-Type: {content_type!r}")
         coerced = _image_bytes_and_ext(
-            data, max_bytes=self._max_bytes, max_svg_pixels=self._max_svg_pixels
+            data,
+            max_bytes=self._max_bytes,
+            max_svg_pixels=self._max_svg_pixels,
+            svg_renderer=self._svg.render,
         )
         if coerced is None:
             raise ValueError("downloaded bytes are not a supported image")
@@ -1719,7 +1790,10 @@ class NativeMarkdownParser(NativeParserBase):
             raw_cache=raw_cache,
             cancel_events=cancel_events,
         )
-        extraction = extract_markdown(md_text, image_resolver=resolver)
+        try:
+            extraction = extract_markdown(md_text, image_resolver=resolver)
+        finally:
+            resolver.close()
         metadata: dict[str, Any] = {
             "md_tables": extraction.tables,
             "md_equations": extraction.equations,
