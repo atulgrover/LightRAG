@@ -1,0 +1,13 @@
+{
+  "channel_slug": "iica_official",
+  "channel_title": "IICA Official",
+  "domain_hint": "ibc",
+  "brand_aliases": [
+    "IICA Official"
+  ],
+  "host_names": [],
+  "intro_patterns": [],
+  "outro_patterns": [],
+  "custom_disclaimers": [],
+  "custom_llm_guidelines": "This channel hosts Indian Institute of Corporate Affairs (IICA) national conferences and insolvency policy symposiums. Strip moderator greetings and participant introductions while preserving 100% of legal, regulatory, and policy arguments."
+}

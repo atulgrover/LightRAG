@@ -1,0 +1,19 @@
+{
+  "channel_slug": "satyaarth_legal",
+  "channel_title": "SatyaArth Legal",
+  "domain_hint": "ibc",
+  "brand_aliases": [
+    "SatyaArth Legal",
+    "Satya Arth Legal",
+    "SatyaArth"
+  ],
+  "host_names": [],
+  "intro_patterns": [
+    "welcome\\s+to\\s+satyaarth\\s+legal"
+  ],
+  "outro_patterns": [
+    "please\\s+like\\s+share\\s+and\\s+subscribe"
+  ],
+  "custom_disclaimers": [],
+  "custom_llm_guidelines": "This channel covers IBC 2016, NCLT/NCLAT litigation, and commercial law updates. Strip all presenter, firm, and channel mentions while preserving exact statutory citations and case holdings."
+}

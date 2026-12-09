@@ -1,0 +1,22 @@
+{
+  "channel_slug": "adv_anuj_pandey",
+  "channel_title": "Adv Anuj Pandey",
+  "domain_hint": "ibc",
+  "brand_aliases": [
+    "Adv Anuj Pandey",
+    "Anuj Pandey",
+    "CS Anuj Pandey",
+    "Csanujpandey"
+  ],
+  "host_names": [
+    "Anuj Pandey"
+  ],
+  "intro_patterns": [
+    "welcome\\s+to\\s+(?:our|my)\\s+channel"
+  ],
+  "outro_patterns": [
+    "please\\s+like\\s+share\\s+and\\s+subscribe"
+  ],
+  "custom_disclaimers": [],
+  "custom_llm_guidelines": "This channel covers IBC 2016, corporate insolvency, NCLT/NCLAT judgments, and company law practice. Strip all presenter/channel attributions and write in authoritative legal prose."
+}

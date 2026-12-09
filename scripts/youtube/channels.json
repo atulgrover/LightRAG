@@ -35,6 +35,25 @@
       "handle": "@anandmanoj100",
       "url": "https://www.youtube.com/@anandmanoj100/videos",
       "domain": "ibc"
+    },
+    {
+      "name": "CS Anuj Pandey",
+      "handle": "@Csanujpandey",
+      "url": "https://www.youtube.com/@Csanujpandey/videos",
+      "domain": "ibc"
+    },
+    {
+      "name": "SatyaArth Legal",
+      "handle": "@SatyaArthLegal",
+      "url": "https://www.youtube.com/@SatyaArthLegal/videos",
+      "domain": "ibc"
+    }
+  ],
+  "individual_videos": [
+    {
+      "video_id": "_1CzJg6zN68",
+      "url": "https://www.youtube.com/live/_1CzJg6zN68",
+      "domain": "ibc"
     }
   ]
 }
